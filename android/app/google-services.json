@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "625147678607",
+    "project_id": "biolockv2",
+    "storage_bucket": "biolockv2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:625147678607:android:e977aae2e9cbcd6438c5fa",
+        "android_client_info": {
+          "package_name": "com.example.bio_lock_v2"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBR6uH99VYD21rMi0AXj0WzH7C2v1Z5c84"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
