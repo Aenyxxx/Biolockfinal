@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:provider/provider.dart';
+
+import '../auth/auth_controller.dart';
+import '../modules/admin/admin_dashboard.dart';
+import '../modules/employee/employee_dashboard.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -13,12 +17,6 @@ class _LoginPageState extends State<LoginPage> {
   final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
 
-  bool _isLoading = false;
-
-  // Reference to the Firestore "users" collection
-  final CollectionReference usersCollection =
-      FirebaseFirestore.instance.collection('users');
-
   @override
   void dispose() {
     _usernameController.dispose();
@@ -27,47 +25,50 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _login() async {
-    final username = _usernameController.text.trim();
+    final usernameInput = _usernameController.text.trim();
     final password = _passwordController.text.trim();
 
-    if (username.isEmpty || password.isEmpty) {
+    if (usernameInput.isEmpty || password.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please enter username and password')),
       );
       return;
     }
 
-    setState(() => _isLoading = true);
+    final auth = context.read<AuthController>();
 
-    try {
-      // Check if Firebase is connected by trying to read from the "users" collection
-      final snapshot = await usersCollection
-          .where('username', isEqualTo: username)
-          .where('password', isEqualTo: password)
-          .get();
+    final role = await auth.login(
+      username: usernameInput,
+      password: password,
+    );
 
-      if (snapshot.docs.isNotEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Firebase connected: Login successful!')),
-        );
-        // TODO: Navigate to home/dashboard page here
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Invalid username or password')),
-        );
-      }
-    } catch (e) {
-      // Firebase connection failed
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error connecting to Firebase: $e')),
+    if (role == 'admin') {
+      // ✅ Get the full name from the logged-in user
+      final displayName = auth.getFullName();
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AdminDashboard(username: displayName),
+        ),
       );
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+    } else if (role == 'employee') {
+      final displayName = auth.getFullName();
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => EmployeeDashboard(username: displayName),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(auth.error ?? 'Login failed')),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthController>();
     final screenHeight = MediaQuery.of(context).size.height;
     final screenWidth = MediaQuery.of(context).size.width;
 
@@ -102,10 +103,7 @@ class _LoginPageState extends State<LoginPage> {
               SizedBox(height: screenHeight * 0.01),
               const Text(
                 'Secure. Simple. Smart.',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 16,
-                ),
+                style: TextStyle(color: Colors.white70, fontSize: 16),
               ),
               SizedBox(height: screenHeight * 0.04),
 
@@ -124,13 +122,6 @@ class _LoginPageState extends State<LoginPage> {
                       end: Alignment.bottomRight,
                     ),
                     borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.2),
-                        blurRadius: 10,
-                        offset: const Offset(0, 5),
-                      ),
-                    ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -147,76 +138,54 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       SizedBox(height: screenHeight * 0.02),
 
-                      // Username
-                      const Text(
-                        'Username',
-                        style: TextStyle(color: Colors.white70, fontSize: 14),
-                      ),
-                      SizedBox(height: screenHeight * 0.005),
+                      const Text('Username',
+                          style: TextStyle(color: Colors.white70)),
+                      const SizedBox(height: 6),
                       TextField(
                         controller: _usernameController,
                         style: const TextStyle(color: Colors.white),
-                        decoration: InputDecoration(
-                          hintText: 'Enter your username',
-                          hintStyle: TextStyle(color: Colors.white.withOpacity(0.7)),
-                          prefixIcon: const Icon(Icons.person, color: Colors.white70),
-                          filled: true,
-                          fillColor: Colors.white.withOpacity(0.15),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(30),
-                            borderSide: BorderSide.none,
-                          ),
-                          contentPadding:
-                              const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+                        decoration: _inputDecoration(
+                          'Enter your username',
+                          Icons.person,
                         ),
                       ),
+
                       SizedBox(height: screenHeight * 0.015),
 
-                      // Password
-                      const Text(
-                        'Password',
-                        style: TextStyle(color: Colors.white70, fontSize: 14),
-                      ),
-                      SizedBox(height: screenHeight * 0.005),
+                      const Text('Password',
+                          style: TextStyle(color: Colors.white70)),
+                      const SizedBox(height: 6),
                       TextField(
                         controller: _passwordController,
                         obscureText: true,
                         style: const TextStyle(color: Colors.white),
-                        decoration: InputDecoration(
-                          hintText: 'Enter your password',
-                          hintStyle: TextStyle(color: Colors.white.withOpacity(0.7)),
-                          prefixIcon: const Icon(Icons.lock, color: Colors.white70),
-                          filled: true,
-                          fillColor: Colors.white.withOpacity(0.15),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(30),
-                            borderSide: BorderSide.none,
-                          ),
-                          contentPadding:
-                              const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+                        decoration: _inputDecoration(
+                          'Enter your password',
+                          Icons.lock,
                         ),
                       ),
-                      SizedBox(height: screenHeight * 0.02),
 
-                      // Forgot Password
+                      const SizedBox(height: 20),
+
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton(
                           onPressed: () {},
                           child: const Text(
                             'Forgot Password?',
-                            style: TextStyle(color: Colors.white70, fontSize: 12),
+                            style:
+                                TextStyle(color: Colors.white70, fontSize: 12),
                           ),
                         ),
                       ),
-                      SizedBox(height: screenHeight * 0.01),
 
-                      // Login button
+                      const SizedBox(height: 10),
+
                       SizedBox(
                         width: double.infinity,
                         height: 50,
                         child: ElevatedButton(
-                          onPressed: _isLoading ? null : _login,
+                          onPressed: auth.isLoading ? null : _login,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.white,
                             foregroundColor: Colors.blue,
@@ -224,12 +193,13 @@ class _LoginPageState extends State<LoginPage> {
                               borderRadius: BorderRadius.circular(30),
                             ),
                           ),
-                          child: _isLoading
-                              ? const CircularProgressIndicator(color: Colors.blue)
+                          child: auth.isLoading
+                              ? const CircularProgressIndicator()
                               : const Text(
                                   'Login',
                                   style: TextStyle(
-                                      fontSize: 18, fontWeight: FontWeight.bold),
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold),
                                 ),
                         ),
                       ),
@@ -238,15 +208,28 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ),
 
-              SizedBox(height: screenHeight * 0.03),
+              const SizedBox(height: 20),
               const Text(
                 'Protected by biometric security',
                 style: TextStyle(color: Colors.white70, fontSize: 12),
               ),
-              SizedBox(height: screenHeight * 0.02),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  InputDecoration _inputDecoration(String hint, IconData icon) {
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: TextStyle(color: Colors.white.withOpacity(0.7)),
+      prefixIcon: Icon(icon, color: Colors.white70),
+      filled: true,
+      fillColor: Colors.white.withOpacity(0.15),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(30),
+        borderSide: BorderSide.none,
       ),
     );
   }
