@@ -25,12 +25,12 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _login() async {
-    final usernameInput = _usernameController.text.trim();
+    final input = _usernameController.text.trim(); // username OR email
     final password = _passwordController.text.trim();
 
-    if (usernameInput.isEmpty || password.isEmpty) {
+    if (input.isEmpty || password.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter username and password')),
+        const SnackBar(content: Text('Please enter username/email and password')),
       );
       return;
     }
@@ -38,12 +38,11 @@ class _LoginPageState extends State<LoginPage> {
     final auth = context.read<AuthController>();
 
     final role = await auth.login(
-      username: usernameInput,
+      usernameOrEmail: input,
       password: password,
     );
 
     if (role == 'admin') {
-      // ✅ Get the full name from the logged-in user
       final displayName = auth.getFullName();
       Navigator.pushReplacement(
         context,
@@ -51,7 +50,7 @@ class _LoginPageState extends State<LoginPage> {
           builder: (_) => AdminDashboard(username: displayName),
         ),
       );
-    } else if (role == 'employee') {
+    } else if (role == 'employee' || role == 'user') {
       final displayName = auth.getFullName();
       Navigator.pushReplacement(
         context,
@@ -65,6 +64,7 @@ class _LoginPageState extends State<LoginPage> {
       );
     }
   }
+
 
   @override
   Widget build(BuildContext context) {

@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class AuthController extends ChangeNotifier {
+  final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   bool _isLoading = false;
@@ -10,12 +12,12 @@ class AuthController extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get error => _error;
 
-  Map<String, dynamic>? _currentUser; // store logged-in user info
+  Map<String, dynamic>? _currentUser;
   Map<String, dynamic>? get currentUser => _currentUser;
 
-  /// LOGIN — returns user role (admin / user)
+  /// 🔐 LOGIN using USERNAME or EMAIL + PASSWORD
   Future<String?> login({
-    required String username,
+    required String usernameOrEmail,
     required String password,
   }) async {
     _isLoading = true;
@@ -23,28 +25,43 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final snapshot = await _firestore
-          .collection('users')
-          .where('username', isEqualTo: username)
-          .where('password', isEqualTo: password)
-          .limit(1)
+      String email = usernameOrEmail;
+
+      // If input is NOT an email, find email via username
+      if (!usernameOrEmail.contains("@")) {
+        final snap = await _firestore
+            .collection("users")
+            .where("username", isEqualTo: usernameOrEmail)
+            .limit(1)
+            .get();
+
+        if (snap.docs.isEmpty) {
+          throw "Username not found";
+        }
+
+        email = snap.docs.first["email"];
+      }
+
+      // Firebase Auth login
+      final cred = await _auth.signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      // Load Firestore profile
+      final doc = await _firestore
+          .collection("users")
+          .doc(cred.user!.uid)
           .get();
 
-      if (snapshot.docs.isNotEmpty) {
-        final userData = snapshot.docs.first.data();
-        _currentUser = userData; // store logged-in user
-        final role = userData['role'];
+      if (!doc.exists) throw "User profile missing";
 
-        _isLoading = false;
-        notifyListeners();
+      _currentUser = doc.data()!;
+      final role = _currentUser!['role'];
 
-        return role; // admin or user
-      } else {
-        _error = "Invalid username or password";
-        _isLoading = false;
-        notifyListeners();
-        return null;
-      }
+      _isLoading = false;
+      notifyListeners();
+      return role; // admin or user
     } catch (e) {
       _error = e.toString();
       _isLoading = false;
@@ -53,17 +70,12 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// GET FULL NAME OR DISPLAY NAME
-  String getFullName() {
-    if (_currentUser == null) return 'User';
-    return _currentUser!['fullName'] ?? _currentUser!['username'] ?? 'User';
-  }
-
-  /// REGISTER — default role = user
+  /// 📝 REGISTER
   Future<bool> register({
-    required String username,
+    required String email,
     required String password,
-    String role = 'user',
+    required String username,
+    String role = "user",
     String? fullName,
   }) async {
     _isLoading = true;
@@ -71,25 +83,18 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final existing = await _firestore
-          .collection('users')
-          .where('username', isEqualTo: username)
-          .limit(1)
-          .get();
+      final cred = await _auth.createUserWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
 
-      if (existing.docs.isNotEmpty) {
-        _error = "Username already taken";
-        _isLoading = false;
-        notifyListeners();
-        return false;
-      }
-
-      await _firestore.collection('users').add({
-        'username': username,
-        'password': password, // ⚠️ hash later
-        'role': role,
-        'fullName': fullName ?? username,
-        'createdAt': FieldValue.serverTimestamp(),
+      await _firestore.collection("users").doc(cred.user!.uid).set({
+        "email": email,
+        "username": username,
+        "fullName": fullName ?? username,
+        "role": role,
+        "active": true,
+        "createdAt": FieldValue.serverTimestamp(),
       });
 
       _isLoading = false;
@@ -101,5 +106,29 @@ class AuthController extends ChangeNotifier {
       notifyListeners();
       return false;
     }
+  }
+
+  /// 👤 Load current user on app start
+  Future<void> loadCurrentUser() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+
+    final doc = await _firestore.collection("users").doc(user.uid).get();
+    if (doc.exists) {
+      _currentUser = doc.data();
+      notifyListeners();
+    }
+  }
+
+  /// 🚪 Logout
+  Future<void> logout() async {
+    await _auth.signOut();
+    _currentUser = null;
+    notifyListeners();
+  }
+
+  String getFullName() {
+    if (_currentUser == null) return 'User';
+    return _currentUser!['fullName'] ?? _currentUser!['username'] ?? 'User';
   }
 }
