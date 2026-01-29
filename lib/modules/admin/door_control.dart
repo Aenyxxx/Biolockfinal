@@ -12,34 +12,45 @@ class AdminControlDoorPage extends StatefulWidget {
 
 class _AdminControlDoorPageState extends State<AdminControlDoorPage> {
   bool isDoorOpen = false;
-  String firstName = ''; // For real admin/user
-  String lastName = '';
-  String uid = 'test_user_id'; // Dummy UID for testing
+
+  String fullName = 'Loading...';
+  String uid = '';
 
   StreamSubscription<DocumentSnapshot>? _doorSubscription;
 
   final DocumentReference doorRef =
       FirebaseFirestore.instance.collection('system').doc('door');
 
-  // Compute full name dynamically
-  String get fullName {
-    final name = '${firstName.trim()} ${lastName.trim()}'.trim();
-    return name.isNotEmpty ? name : 'Admin';
-  }
-
   @override
   void initState() {
     super.initState();
-    // For test user
-    if (uid == 'test_user_id') {
-      firstName = 'Test';
-      lastName = 'User';
-    }
-
-    // Listen to door state changes
+    _loadCurrentUser();
     _listenDoorStatus();
   }
 
+  /// 👤 Load logged-in user from Firestore
+  Future<void> _loadCurrentUser() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    uid = user.uid;
+
+    final doc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .get();
+
+    if (!doc.exists) return;
+
+    final data = doc.data()!;
+
+    setState(() {
+      fullName = data['fullName'] ??
+          '${data['firstName'] ?? ''} ${data['lastName'] ?? ''}'.trim();
+    });
+  }
+
+  /// 🔄 Listen to door changes
   void _listenDoorStatus() {
     _doorSubscription = doorRef.snapshots().listen(
       (snapshot) {
@@ -48,27 +59,22 @@ class _AdminControlDoorPageState extends State<AdminControlDoorPage> {
           isDoorOpen = snapshot['isOpen'] ?? false;
         });
       },
-      onError: (error) => debugPrint('Door listener error: $error'),
+      onError: (e) => debugPrint('Door listener error: $e'),
     );
   }
 
+  /// 🚪 Toggle door + log
   Future<void> toggleDoor(bool open) async {
     try {
       await doorRef.set({'isOpen': open}, SetOptions(merge: true));
 
       if (!mounted) return;
 
-      final now = DateTime.now();
-      final monthYear = '${now.year}-${now.month.toString().padLeft(2, '0')}';
-      final day = now.day.toString().padLeft(2, '0');
-
       await FirebaseFirestore.instance.collection('logs').add({
         'userId': uid,
-        'fullName': fullName, // use computed name
+        'fullName': fullName,
         'action': open ? 'open' : 'close',
-        'timestamp': now,
-        'month': monthYear,
-        'day': day,
+        'timestamp': FieldValue.serverTimestamp(),
       });
     } catch (e) {
       if (mounted) {
@@ -121,7 +127,7 @@ class _AdminControlDoorPageState extends State<AdminControlDoorPage> {
             ),
           ),
 
-          // Door Control Card (unchanged)
+          // Door Control Card
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -151,7 +157,9 @@ class _AdminControlDoorPageState extends State<AdminControlDoorPage> {
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    isDoorOpen ? Icons.door_back_door : Icons.door_front_door,
+                    isDoorOpen
+                        ? Icons.door_back_door
+                        : Icons.door_front_door,
                     size: 60,
                     color: Colors.white,
                   ),
@@ -202,4 +210,3 @@ class _AdminControlDoorPageState extends State<AdminControlDoorPage> {
     );
   }
 }
-
