@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+//import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 
 class EmployeeLogPage extends StatefulWidget {
@@ -16,7 +16,7 @@ class _EmployeeLogPageState extends State<EmployeeLogPage> {
   @override
   void initState() {
     super.initState();
-    final user = FirebaseAuth.instance.currentUser;
+    //final user = FirebaseAuth.instance.currentUser;
     uid = 'test_user_id';
   }
 
@@ -25,7 +25,7 @@ class _EmployeeLogPageState extends State<EmployeeLogPage> {
   return FirebaseFirestore.instance
       .collection('logs')
       .where('userId', isEqualTo: uid)
-      //.orderBy('timestamp', descending: true) // remove for test
+      .orderBy('timestamp', descending: true)
       .snapshots();
 }
 
