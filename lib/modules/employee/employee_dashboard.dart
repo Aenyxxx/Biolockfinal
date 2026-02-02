@@ -5,9 +5,10 @@ import 'employee_door_control.dart';
 import 'employee_log.dart';
 
 class EmployeeDashboard extends StatefulWidget {
+  
   final String username;
 
-  const EmployeeDashboard({super.key, required this.username});
+  const EmployeeDashboard({super.key, required this.username, });
 
   @override
   State<EmployeeDashboard> createState() => _EmployeeDashboardState();
@@ -96,7 +97,7 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
                   controller: _tabController,
                   children:  [
                     EmployeeDoorControlPage(),   // Door control page
-                    EmployeeDashboardPage(),     // Dashboard page
+                    EmployeeDashboardPage(tabController: _tabController),     // Dashboard page
                     EmployeeLogPage(),           // Activity log page
                   ],
                 ),
