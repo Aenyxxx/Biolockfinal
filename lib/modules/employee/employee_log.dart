@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-//import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 
 class EmployeeLogPage extends StatefulWidget {
@@ -16,18 +16,27 @@ class _EmployeeLogPageState extends State<EmployeeLogPage> {
   @override
   void initState() {
     super.initState();
-    //final user = FirebaseAuth.instance.currentUser;
-    uid = 'test_user_id';
+    _loadCurrentUser();
+  }
+
+  /// 👤 Load the currently logged-in user UID
+  Future<void> _loadCurrentUser() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    setState(() {
+      uid = user.uid;
+    });
   }
 
   Stream<QuerySnapshot> _getLogStream() {
-  if (uid == null) return const Stream.empty();
-  return FirebaseFirestore.instance
-      .collection('logs')
-      .where('userId', isEqualTo: uid)
-      .orderBy('timestamp', descending: true)
-      .snapshots();
-}
+    if (uid == null) return const Stream.empty();
+    return FirebaseFirestore.instance
+        .collection('logs')
+        .where('userId', isEqualTo: uid)
+        .orderBy('timestamp', descending: true)
+        .snapshots();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -76,9 +85,12 @@ class _EmployeeLogPageState extends State<EmployeeLogPage> {
                   for (var log in logs) {
                     final data = log.data() as Map<String, dynamic>;
                     final timestamp = data['timestamp'] as Timestamp?;
-                    final dateKey = timestamp != null
-                        ? DateFormat('yyyy-MM-dd').format(timestamp.toDate())
-                        : 'Unknown Date';
+                    
+                    String dateKey;if (timestamp != null) {
+                  dateKey = DateFormat('yyyy-MM-dd').format(timestamp.toDate());
+                        } else {
+                          dateKey = 'Unknown Date';
+                        }
                     logsByDay.putIfAbsent(dateKey, () => []).add(log);
                   }
 
@@ -96,22 +108,24 @@ class _EmployeeLogPageState extends State<EmployeeLogPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           // Day header
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Text(
-                              DateFormat('EEEE, MMM d, yyyy')
-                                  .format(DateTime.parse(date)),
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold),
-                            ),
-                          ),
-
+                          // Day header
+Padding(
+  padding: const EdgeInsets.symmetric(vertical: 8),
+  child: Text(
+    date != 'Unknown Date'
+        ? DateFormat('EEEE, MMM d, yyyy').format(DateTime.parse(date))
+        : 'Loading...',
+    style: const TextStyle(
+      color: Colors.white,
+      fontSize: 16,
+      fontWeight: FontWeight.bold,
+    ),
+  ),
+),
                           // Logs for the day
                           ...dayLogs.map((log) {
                             final data = log.data() as Map<String, dynamic>;
-                             final fullName = data['fullName'] ?? 'Unknown';
+                            final fullName = data['fullName'] ?? 'Unknown';
                             final action = data['action'] ?? 'unknown';
                             final timestamp = data['timestamp'] as Timestamp?;
                             final timeString = timestamp != null
