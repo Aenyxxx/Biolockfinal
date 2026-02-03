@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:async';
 import 'dart:ui';
+import '../../auth/login_screen.dart';
 
 class AdminEnrollPage extends StatefulWidget {
   const AdminEnrollPage({super.key});
@@ -18,6 +19,8 @@ class _AdminEnrollPageState extends State<AdminEnrollPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+
+  bool _loading = false; // ✅ track loading state
 
   bool validateFields() {
     final firstName = _firstNameController.text.trim();
@@ -48,90 +51,215 @@ class _AdminEnrollPageState extends State<AdminEnrollPage> {
   }
 
   Future<void> saveUser() async {
-    final firstName = _firstNameController.text.trim();
-    final lastName = _lastNameController.text.trim();
-    final username = _usernameController.text.trim();
-    final email = _emailController.text.trim();
-    final password = _passwordController.text.trim();
+  if (!mounted) return;
 
-    //final adminEmail = FirebaseAuth.instance.currentUser!.email;
+  final firstName = _firstNameController.text.trim();
+  final lastName = _lastNameController.text.trim();
+  final username = _usernameController.text.trim();
+  final email = _emailController.text.trim();
+  final password = _passwordController.text.trim();
 
-    try {
-      // 1️⃣ Create new user
-      UserCredential userCredential =
-          await FirebaseAuth.instance.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
+  final adminEmail = FirebaseAuth.instance.currentUser?.email;
+  if (adminEmail == null) return;
 
-      // 2️⃣ Save extra info in Firestore
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(userCredential.user!.uid)
-          .set({
-        'firstName': firstName,
-        'lastName': lastName,
-        'username': username,
-        'email': email,
-        'role': 'user',
-        'active': true,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+  // Show loading modal
+  showDialog(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => const Center(
+      child: CircularProgressIndicator(color: Colors.white),
+    ),
+  );
 
-      // 3️⃣ Ask admin for their password to sign back in
-      /*String? adminPassword = await showDialog(
-        context: context,
-        builder: (context) {
-          final _adminPasswordController = TextEditingController();
-          return AlertDialog(
-            title: const Text('Re-enter Admin Password'),
-            content: TextField(
-              controller: _adminPasswordController,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Admin Password'),
-            ),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(context, null),
-                  child: const Text('Cancel')),
-              ElevatedButton(
-                  onPressed: () =>
-                      Navigator.pop(context, _adminPasswordController.text),
-                  child: const Text('Confirm')),
-            ],
-          );
-        },
-      );
+  try {
+    // 1️⃣ Create new user
+    UserCredential newUser = await FirebaseAuth.instance
+        .createUserWithEmailAndPassword(email: email, password: password);
 
-      if (adminPassword == null || adminPassword.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Admin password not entered. Please login again.')));
-        return;
-      }
+    // 2️⃣ Save extra info in Firestore
+    await FirebaseFirestore.instance
+        .collection('users')
+        .doc(newUser.user!.uid)
+        .set({
+      'firstName': firstName,
+      'lastName': lastName,
+      'username': username,
+      'email': email,
+      'role': 'user',
+      'active': true,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
 
-      // 4️⃣ Sign back in as admin
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: adminEmail!,
-        password: adminPassword,
-      );*/
+    if (!mounted) return;
 
-      // 5️⃣ Clear fields
+    // 3️⃣ Show admin password dialog (already signs in admin)
+    bool adminSuccess = await showAdminPasswordDialog(adminEmail);
+
+    if (!adminSuccess) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content:
+              Text('Admin password not verified. Please login manually.')));
+      return;
+    }
+
+    // 4️⃣ Clear fields
+    setState(() {
       _firstNameController.clear();
       _lastNameController.clear();
       _usernameController.clear();
+      _emailController.clear();
       _passwordController.clear();
       _confirmPasswordController.clear();
+    });
 
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('User enrolled successfully!')));
-    } on FirebaseAuthException catch (e) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Error: ${e.message}')));
-    } catch (e) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Error: $e')));
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('User enrolled successfully! Admin still logged in.')));
+  } on FirebaseAuthException catch (e) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Error: ${e.message}')));
+  } catch (e) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Error: $e')));
+  } finally {
+    if (mounted) Navigator.of(context, rootNavigator: true).pop();
+  }
+}
+
+
+
+
+  // ======================== Admin password dialog ========================
+  Future<bool> showAdminPasswordDialog(String adminEmail) async {
+  bool success = false;
+
+  while (!success) {
+    String? adminPassword = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) {
+        final controller = TextEditingController();
+        return Stack(
+          children: [
+            BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+              child: Container(color: Colors.black.withOpacity(0.3)),
+            ),
+            Center(
+              child: AlertDialog(
+                backgroundColor: const Color(0xFF165BF7),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20)),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Re-enter Admin Password',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 20),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 20),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                      decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(12)),
+                      child: TextField(
+                        controller: controller,
+                        obscureText: true,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: const InputDecoration(
+                          border: InputBorder.none,
+                          hintText: 'Enter Admin Password',
+                          hintStyle: TextStyle(color: Colors.white70),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        ElevatedButton(
+                          onPressed: () async {
+                            if (!mounted) return;
+
+                            // Close dialog
+                            Navigator.of(context, rootNavigator: true).pop();
+
+                            // Sign out admin
+                            await FirebaseAuth.instance.signOut();
+
+                            // Navigate to login
+                            if (!mounted) return;
+                            Navigator.of(context).pushAndRemoveUntil(
+                              MaterialPageRoute(builder: (_) => const LoginPage()),
+                              (route) => false,
+                            );
+                          },
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.redAccent,
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12)),
+                              padding: const EdgeInsets.symmetric(
+                                  vertical: 12, horizontal: 24)),
+                          child: const Text(
+                            'Cancel / Logout',
+                            style: TextStyle(
+                                color: Colors.white, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        ElevatedButton(
+                          onPressed: () {
+                            Navigator.of(context, rootNavigator: true)
+                                .pop(controller.text);
+                          },
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.blueAccent,
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12)),
+                              padding: const EdgeInsets.symmetric(
+                                  vertical: 12, horizontal: 24)),
+                          child: const Text(
+                            'Confirm',
+                            style: TextStyle(
+                                color: Colors.white, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    // User canceled
+    if (adminPassword == null) return false;
+
+    try {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+          email: adminEmail, password: adminPassword);
+      success = true; // correct password, exit loop
+    } on FirebaseAuthException {
+      // wrong password, show a snackbar and loop again
+      if (!mounted) return false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Incorrect password, try again.')),
+      );
     }
   }
+
+  return success;
+}
+
+
 
   Future<bool> showFingerprintDialog() async {
   bool result = false;
@@ -260,30 +388,32 @@ class _AdminEnrollPageState extends State<AdminEnrollPage> {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Center(
-        child: Container(
-          width: 400,
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.15),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white24),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Enroll New User',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-                textAlign: TextAlign.center,
+    return Stack(
+      children: [
+        SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Center(
+            child: Container(
+              width: 400,
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.white24),
               ),
-              const SizedBox(height: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Enroll New User',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 20),
 
               // First Name
               const Text('First Name', style: TextStyle(color: Colors.white70)),
@@ -397,48 +527,82 @@ const SizedBox(height: 16),
 
               // Submit button
               ElevatedButton(
-                onPressed: () async {
-                   // 1️⃣ Validate the input fields first
-    bool valid = validateFields();
-    if (!valid) return; // stop if validation fails
+                    onPressed: () async {
+                      bool valid = validateFields();
+                      if (!valid) return;
 
-    // 2️⃣ Show the fingerprint dialog
-    bool fingerprintSuccess = await showFingerprintDialog();
-    if (!fingerprintSuccess) {
+                      // Show fingerprint dialog
+                      bool fingerprintSuccess = await showFingerprintDialog();
+                      if (!fingerprintSuccess) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Fingerprint scan failed')),
+                        );
+                        return;
+                      }
+
+                      await saveUser();
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.blueAccent,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(30)),
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                    ),
+                    child: const Text(
+                      'Enroll User',
+                      style: TextStyle(fontSize: 16, color: Colors.white),
+                    ),
+                  ),
+                  ElevatedButton(
+  onPressed: () async {
+    final adminEmail = FirebaseAuth.instance.currentUser?.email;
+    if (adminEmail == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Fingerprint scan failed')),
+        const SnackBar(content: Text('No admin is currently logged in')),
       );
       return;
     }
-                  await saveUser();
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blueAccent,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                ),
-                child: const Text(
-                  'Enroll User',
-                  style: TextStyle(fontSize: 16, color: Colors.white),
-                ),
-              ),
 
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: () {
-                    // Debug scan trigger
-                    showFingerprintDialog();
-                  },
-                  icon: const Icon(Icons.bug_report, color: Colors.white70),
-                  label: const Text('Debug Scan', style: TextStyle(color: Colors.white70)),
-                ),
+    // Call the dialog
+    bool success = await showAdminPasswordDialog(adminEmail);
+
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Admin password verified!')),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Admin password verification cancelled.')),
+      );
+    }
+  },
+  style: ElevatedButton.styleFrom(
+    backgroundColor: Colors.greenAccent,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+    padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+  ),
+  child: const Text('Test Admin Password Dialog'),
+)
+                ],
               ),
-            ],
+            ),
           ),
         ),
-      ),
+        if (_loading) // ✅ modal overlay
+          Positioned.fill(
+            child: AbsorbPointer(
+              absorbing: true,
+              child: Container(
+                color: Colors.black.withOpacity(0.4),
+                child: const Center(
+                  child: CircularProgressIndicator(
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
