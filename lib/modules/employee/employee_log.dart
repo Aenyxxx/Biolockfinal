@@ -13,6 +13,9 @@ class EmployeeLogPage extends StatefulWidget {
 class _EmployeeLogPageState extends State<EmployeeLogPage> {
   String? uid;
 
+  DateTime? _startDate;
+  DateTime? _endDate;
+
   @override
   void initState() {
     super.initState();
@@ -31,11 +34,109 @@ class _EmployeeLogPageState extends State<EmployeeLogPage> {
 
   Stream<QuerySnapshot> _getLogStream() {
     if (uid == null) return const Stream.empty();
-    return FirebaseFirestore.instance
-        .collection('logs')
-        .where('userId', isEqualTo: uid)
-        .orderBy('timestamp', descending: true)
-        .snapshots();
+    Query query = FirebaseFirestore.instance.collection('logs')
+        .where('userId', isEqualTo: uid);
+
+    if (_startDate != null) {
+      query = query.where('timestamp', isGreaterThanOrEqualTo: Timestamp.fromDate(_startDate!));
+    }
+
+    if (_endDate != null) {
+      final endOfDay = DateTime(_endDate!.year, _endDate!.month, _endDate!.day, 23, 59, 59);
+      query = query.where('timestamp', isLessThanOrEqualTo: Timestamp.fromDate(endOfDay));
+    }
+
+    return query.orderBy('timestamp', descending: true).snapshots();
+  }
+
+Future<void> _showFilterDialog() async {
+    DateTime? tempStart = _startDate;
+    DateTime? tempEnd = _endDate;
+
+    await showDialog(
+  context: context,
+  barrierDismissible: true,
+  builder: (context) => StatefulBuilder(
+    builder: (context, setDialogState) => AlertDialog(
+      backgroundColor: Colors.blue.shade700, 
+      title: const Text('Filter Logs by Date', style: TextStyle(color: Colors.white),),
+      
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Start date
+         Row(
+  children: [
+    const Text('Start Date: ', style: TextStyle(color: Colors.white70)),
+    TextButton(
+      child: Text(
+        tempStart != null
+            ? DateFormat('yyyy-MM-dd').format(tempStart!)
+            : 'Select',
+        style: const TextStyle(color: Colors.white), // <--- set color here
+      ),
+      onPressed: () async {
+        final picked = await showDatePicker(
+          context: context,
+          initialDate: tempStart ?? DateTime.now(),
+          firstDate: DateTime(2000),
+          lastDate: DateTime.now(),
+        );
+        if (picked != null) setDialogState(() => tempStart = picked);
+      },
+    ),
+  ],
+),
+
+// End Date
+Row(
+  children: [
+    const Text('End Date: ', style: TextStyle(color: Colors.white70)),
+    TextButton(
+      child: Text(
+        tempEnd != null
+            ? DateFormat('yyyy-MM-dd').format(tempEnd!)
+            : 'Select',
+        style: const TextStyle(color: Colors.white), // <--- set color here
+      ),
+      onPressed: () async {
+        final picked = await showDatePicker(
+          context: context,
+          initialDate: tempEnd ?? DateTime.now(),
+          firstDate: DateTime(2000),
+          lastDate: DateTime.now(),
+        );
+        if (picked != null) setDialogState(() => tempEnd = picked);
+      },
+    ),
+  ],
+),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel', style: TextStyle(color: Colors.white70)),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white, // Button background
+                  ),
+          onPressed: () {
+            setState(() {
+              _startDate = tempStart;
+              _endDate = tempEnd;
+            });
+            Navigator.pop(context);
+          },
+          child: const Text('Apply',style: TextStyle(color: Colors.blue)),
+          
+        ),
+      ],
+    ),
+  ),
+);
+
   }
 
   @override
@@ -61,6 +162,31 @@ class _EmployeeLogPageState extends State<EmployeeLogPage> {
               ),
             ),
             const SizedBox(height: 8),
+             Row(
+      mainAxisAlignment: MainAxisAlignment.end, // aligns button to right
+      children: [
+        ElevatedButton.icon(
+          onPressed: _showFilterDialog,
+          icon: const Icon(Icons.filter_alt),
+          label: const Text('Filter'),
+        ),
+        const SizedBox(width: 8),
+        if (_startDate != null || _endDate != null)
+          TextButton(
+            onPressed: () {
+              setState(() {
+                _startDate = null;
+                _endDate = null;
+              });
+            },
+            child: const Text(
+              'Clear Filter',
+              style: TextStyle(color: Colors.white70),
+            ),
+          ),
+      ],
+    ),
+    const SizedBox(height: 8),
             Expanded(
               child: StreamBuilder<QuerySnapshot>(
                 stream: _getLogStream(),

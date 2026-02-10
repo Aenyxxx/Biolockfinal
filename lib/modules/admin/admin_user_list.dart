@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:ui';
+import 'package:intl/intl.dart';
 
 class AdminUserListPage extends StatefulWidget {
   const AdminUserListPage({super.key});
@@ -246,6 +247,7 @@ class _AdminUserListPageState extends State<AdminUserListPage> {
                     final firstName = (data['firstName'] ?? '').toString().toLowerCase();
                     final lastName = (data['lastName'] ?? '').toString().toLowerCase();
                     final email = (data['email'] ?? '').toString().toLowerCase();
+                    
                     return firstName.contains(_searchQuery) || lastName.contains(_searchQuery) || email.contains(_searchQuery);
                   }).toList();
 
@@ -256,6 +258,13 @@ class _AdminUserListPageState extends State<AdminUserListPage> {
                       final firstName = data['firstName'] ?? '';
                       final lastName = data['lastName'] ?? '';
                       final email = data['email'] ?? '';
+                      String createdAtText = '—';
+
+                      if (data['createdAt'] != null && data['createdAt'] is Timestamp) {
+                        final Timestamp ts = data['createdAt'];
+                        final DateTime localDate = ts.toDate().toLocal();
+                        createdAtText = DateFormat('MMM dd, yyyy • hh:mm a').format(localDate);
+                      }
                       final bool isActive = data['active'] ?? true;
 
                       return Container(
@@ -276,6 +285,10 @@ class _AdminUserListPageState extends State<AdminUserListPage> {
                                   const SizedBox(height: 4),
                                   Text(email, style: const TextStyle(color: Colors.white70, fontSize: 13)),
                                   const SizedBox(height: 6),
+                                  Text(
+                                    'Created: $createdAtText',
+                                    style: const TextStyle(color: Colors.white60, fontSize: 12),
+                                  ),
                                   Row(
                                     children: [
                                       Icon(Icons.circle, size: 10, color: isActive ? Colors.green : Colors.red),

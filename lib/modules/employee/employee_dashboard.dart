@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'dashboard.dart';
 import 'employee_door_control.dart';
 import 'employee_log.dart';
+import 'dart:ui';
+
 
 class EmployeeDashboard extends StatefulWidget {
   
@@ -29,6 +31,100 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
     _tabController.dispose();
     super.dispose();
   }
+
+  Future<void> _showLogoutDialog() async {
+  await showDialog(
+    context: context,
+    barrierDismissible: false, // must choose
+    builder: (context) {
+      return Stack(
+        children: [
+          // 🔹 Blur background
+          BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+            child: Container(color: Colors.black.withOpacity(0.3)),
+          ),
+
+          // 🔹 Dialog
+          Center(
+            child: AlertDialog(
+              backgroundColor: const Color(0xFF165BF7),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.logout, color: Colors.white, size: 40),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Confirm Logout',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Are you sure you want to log out?',
+                    style: TextStyle(color: Colors.white70),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 24),
+
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      // ❌ Cancel
+                      ElevatedButton(
+                        onPressed: () {
+                          Navigator.pop(context); // close dialog only
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.white24,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text(
+                          'Cancel',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                      ),
+
+                      // ✅ Logout
+                      ElevatedButton(
+                        onPressed: () {
+                          Navigator.pop(context); // close dialog
+                          Navigator.pop(context); // go back to login/start
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.redAccent,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text(
+                          'Logout',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +160,7 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
                       ),
                     ),
                     TextButton.icon(
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: _showLogoutDialog,
                       icon: const Icon(Icons.logout, color: Colors.white),
                       label: const Text('Logout', style: TextStyle(color: Colors.white)),
                     ),
