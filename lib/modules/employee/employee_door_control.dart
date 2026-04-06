@@ -1,23 +1,32 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:permission_handler/permission_handler.dart';
+import 'package:firebase_database/firebase_database.dart';
+import 'package:bio_lock_v2/bluetooth_manager.dart';
 
 class EmployeeDoorControlPage extends StatefulWidget {
   const EmployeeDoorControlPage({super.key});
 
   @override
-  State<EmployeeDoorControlPage> createState() => _EmployeeDoorControlPageState();
+  State<EmployeeDoorControlPage> createState() =>
+      _EmployeeDoorControlPageState();
 }
 
 class _EmployeeDoorControlPageState extends State<EmployeeDoorControlPage> {
   bool isDoorOpen = false;
+  bool isConnecting = false;
+
   String uid = '';
   String fullName = 'Loading...';
 
-  StreamSubscription<DocumentSnapshot>? _doorSubscription;
-  final DocumentReference doorRef =
-      FirebaseFirestore.instance.collection('system').doc('door');
+  StreamSubscription<DatabaseEvent>? _doorSubscription;
+  final String deviceId = "08F3B4F4E9D4"; // Replace with your ESP32 DeviceID
+  final DatabaseReference doorRef =
+      FirebaseDatabase.instance.ref("doorStatus/08F3B4F4E9D4");
 
   @override
   void initState() {
@@ -26,61 +35,139 @@ class _EmployeeDoorControlPageState extends State<EmployeeDoorControlPage> {
     _listenDoorStatus();
   }
 
-  /// 👤 Load logged-in user like Admin does
+  /// Load current user info from RTDB
   Future<void> _loadCurrentUser() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
-
     uid = user.uid;
 
-    final doc = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .get();
+    final userRef = FirebaseDatabase.instance.ref("users/$uid");
+    final snapshot = await userRef.get();
+    if (snapshot.exists) {
+      final data = snapshot.value as Map<dynamic, dynamic>;
+      setState(() {
+        fullName = data['fullName'] ??
+            '${data['firstName'] ?? ''} ${data['lastName'] ?? ''}'.trim();
+      });
+    }
+  }
 
-    if (!doc.exists) return;
-
-    final data = doc.data()!;
-    setState(() {
-      fullName = data['fullName'] ??
-          '${data['firstName'] ?? ''} ${data['lastName'] ?? ''}'.trim();
+  /// Listen to door status changes
+  void _listenDoorStatus() {
+    _doorSubscription = doorRef.onValue.listen((event) {
+      if (!mounted || event.snapshot.value == null) return;
+      final status = event.snapshot.value.toString();
+      setState(() {
+        isDoorOpen = status == "OPEN";
+      });
     });
   }
 
-  /// 🔄 Listen to door changes
-  void _listenDoorStatus() {
-    _doorSubscription = doorRef.snapshots().listen(
-      (snapshot) {
-        if (!mounted || !snapshot.exists) return;
-        setState(() {
-          isDoorOpen = snapshot['isOpen'] ?? false;
-        });
-      },
-      onError: (e) => debugPrint('Door listener error: $e'),
-    );
+  /// Request Bluetooth permissions
+  Future<void> requestBluetoothPermissions() async {
+    if (kIsWeb) return;
+    if (Platform.isAndroid) {
+      await Permission.bluetoothScan.request();
+      await Permission.bluetoothConnect.request();
+      await Permission.location.request();
+    }
   }
 
-  /// 🚪 Toggle door + log
-  Future<void> toggleDoor(bool open) async {
-    if (uid.isEmpty) return;
+  /// Connect to ESP32
+  Future<void> connectToESP32() async {
+    await requestBluetoothPermissions();
+    setState(() => isConnecting = true);
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(width: 20),
+            Text("Scanning ESP32..."),
+          ],
+        ),
+      ),
+    );
 
     try {
-      await doorRef.set({'isOpen': open}, SetOptions(merge: true));
+      await FlutterBluePlus.startScan(timeout: const Duration(seconds: 10));
+      late StreamSubscription scanSub;
 
-      if (!mounted) return;
+      scanSub = FlutterBluePlus.scanResults.listen((results) async {
+        for (ScanResult r in results) {
+          if (r.device.name == "BioLock-ESP32") {
+            await FlutterBluePlus.stopScan();
+            await scanSub.cancel();
 
-      await FirebaseFirestore.instance.collection('logs').add({
-        'userId': uid,
-        'fullName': fullName,
-        'action': open ? 'open' : 'close',
-        'timestamp': FieldValue.serverTimestamp(),
+            await r.device.connect();
+            BluetoothManager.device = r.device;
+
+            List<BluetoothService> services = await r.device.discoverServices();
+            for (BluetoothService service in services) {
+              if (service.uuid.toString() ==
+                  "4fafc201-1fb5-459e-8fcc-c5c9c331914b") {
+                for (BluetoothCharacteristic c in service.characteristics) {
+                  if (c.uuid.toString() ==
+                      "beb5483e-36e1-4688-b7f5-ea07361b26a8") {
+                    BluetoothManager.doorCharacteristic = c;
+                  }
+                }
+              }
+            }
+
+            Navigator.pop(context);
+            setState(() => isConnecting = false);
+            return;
+          }
+        }
       });
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to update door: $e')),
-        );
-      }
+      Navigator.pop(context);
+      setState(() => isConnecting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Connection failed: $e")),
+      );
+    }
+  }
+
+    /// Toggle door (BLE + RTDB log)
+  Future<void> toggleDoor(bool open) async {
+    if (BluetoothManager.doorCharacteristic == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Connect to ESP32 first")),
+      );
+      return;
+    }
+
+    try {
+      String command = open ? "OPEN" : "CLOSE";
+
+      // ✅ SEND REQUEST TO ESP32 VIA FIREBASE
+      final requestRef = FirebaseDatabase.instance
+          .ref("doorRequests/$deviceId");
+
+      await requestRef.set({
+        "userId": uid,
+        "fullName": fullName,
+        "action": command,
+        "timestamp": DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      });
+
+      // ✅ SEND BLE COMMAND
+      await BluetoothManager.doorCharacteristic!
+          .write(command.codeUnits, withoutResponse: false);
+
+      setState(() {
+        isDoorOpen = open;
+      });
+
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Failed: $e")),
+      );
     }
   }
 
@@ -92,6 +179,10 @@ class _EmployeeDoorControlPageState extends State<EmployeeDoorControlPage> {
 
   @override
   Widget build(BuildContext context) {
+    final connected =
+        BluetoothManager.device != null &&
+        BluetoothManager.doorCharacteristic != null;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -112,10 +203,9 @@ class _EmployeeDoorControlPageState extends State<EmployeeDoorControlPage> {
                 Text(
                   'Welcome, $fullName!',
                   style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white),
                 ),
                 const SizedBox(height: 10),
                 const Text(
@@ -140,12 +230,12 @@ class _EmployeeDoorControlPageState extends State<EmployeeDoorControlPage> {
                 const Text(
                   'Door Control',
                   style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white),
                 ),
                 const SizedBox(height: 20),
+                // Status Circle
                 Container(
                   width: 100,
                   height: 100,
@@ -164,19 +254,30 @@ class _EmployeeDoorControlPageState extends State<EmployeeDoorControlPage> {
                 const SizedBox(height: 10),
                 Text(
                   'Status: ${isDoorOpen ? 'Open' : 'Closed'}',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    color: Colors.white70,
-                  ),
+                  style: const TextStyle(fontSize: 16, color: Colors.white70),
                 ),
                 const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    ElevatedButton.icon(
+
+                // Buttons
+                if (!connected)
+                  ElevatedButton.icon(
+                    onPressed: connectToESP32,
+                    icon: const Icon(Icons.bluetooth),
+                    label: const Text("Connect to Door"),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.blueAccent,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  )
+                else
+                  Center(
+                    child: ElevatedButton.icon(
                       onPressed: () => toggleDoor(true),
                       icon: const Icon(Icons.open_in_new),
-                      label: const Text('Open'),
+                      label: const Text("Open"),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.green,
                         foregroundColor: Colors.white,
@@ -185,20 +286,7 @@ class _EmployeeDoorControlPageState extends State<EmployeeDoorControlPage> {
                         ),
                       ),
                     ),
-                    ElevatedButton.icon(
-                      onPressed: () => toggleDoor(false),
-                      icon: const Icon(Icons.close),
-                      label: const Text('Close'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
               ],
             ),
           ),

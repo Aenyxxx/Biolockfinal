@@ -1,16 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:provider/provider.dart';
 
 import 'auth/auth_controller.dart';
 import 'modules/get_started/get_started.dart';
 import 'firebase_options.dart';
 
+late FirebaseDatabase realtimeDB; // 🔹 global reference
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
+  );
+
+  // 🔹 Web + Mobile safe way to get database instance
+  realtimeDB = FirebaseDatabase.instanceFor(
+    app: Firebase.app(),
+    databaseURL: 'https://biolockv2-default-rtdb.firebaseio.com/', // replace with your DB URL
   );
 
   runApp(

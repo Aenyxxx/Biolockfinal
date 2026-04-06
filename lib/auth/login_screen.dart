@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
-
+import 'forgot_password_page.dart';
 import '../auth/auth_controller.dart';
 import '../modules/admin/admin_dashboard.dart';
 import '../modules/employee/employee_dashboard.dart';
@@ -24,8 +24,62 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
+  void _showNotEnrolledCard() {
+    showDialog(
+      context: context,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.transparent,
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [
+                Color(0xFF3A7BD5),
+                Color(0xFF1E63F0),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.fingerprint, color: Colors.white, size: 50),
+              const SizedBox(height: 10),
+              const Text(
+                "Not Enrolled",
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                "Your account is not yet enrolled in the biometric system.\nPlease contact admin.",
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white70),
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: Colors.blue,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                ),
+                onPressed: () => Navigator.pop(context),
+                child: const Text("OK"),
+              )
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _login() async {
-    final input = _usernameController.text.trim(); // username OR email
+    final input = _usernameController.text.trim().toLowerCase(); // username OR email
     final password = _passwordController.text.trim();
 
     if (input.isEmpty || password.isEmpty) {
@@ -58,6 +112,8 @@ class _LoginPageState extends State<LoginPage> {
           builder: (_) => EmployeeDashboard(username: displayName),
         ),
       );
+    } else if (role == 'not_enrolled') {
+      _showNotEnrolledCard();
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(auth.error ?? 'Login failed')),
@@ -88,132 +144,139 @@ class _LoginPageState extends State<LoginPage> {
         ),
         child: SafeArea(
           bottom: false,
-          child: Column(
-            children: [
-              SizedBox(height: screenHeight * 0.05),
-              Text(
-                'BIOLOCK',
-                style: GoogleFonts.montserrat(
-                  color: Colors.white,
-                  fontSize: screenWidth * 0.1,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 2,
-                ),
-              ),
-              SizedBox(height: screenHeight * 0.01),
-              const Text(
-                'Secure. Simple. Smart.',
-                style: TextStyle(color: Colors.white70, fontSize: 16),
-              ),
-              SizedBox(height: screenHeight * 0.04),
-
-              Flexible(
-                child: Container(
-                  width: double.infinity,
-                  margin: EdgeInsets.symmetric(horizontal: screenWidth * 0.08),
-                  padding: EdgeInsets.all(screenWidth * 0.06),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [
-                        Color(0xFF3A7BD5),
-                        Color(0xFF1E63F0),
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
+          child: SingleChildScrollView(
+            child: Column(
+              children: [
+                SizedBox(height: screenHeight * 0.05),
+                Text(
+                  'BIOLOCK',
+                  style: GoogleFonts.montserrat(
+                    color: Colors.white,
+                    fontSize: screenWidth * 0.1,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 2,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Center(
-                        child: Text(
-                          'Welcome Back',
-                          style: GoogleFonts.montserrat(
-                            color: Colors.white,
-                            fontSize: screenWidth * 0.06,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                ),
+                SizedBox(height: screenHeight * 0.01),
+                const Text(
+                  'Secure. Simple. Smart.',
+                  style: TextStyle(color: Colors.white70, fontSize: 16),
+                ),
+                SizedBox(height: screenHeight * 0.04),
+
+                  Container(
+                    width: double.infinity,
+                    margin: EdgeInsets.symmetric(horizontal: screenWidth * 0.08),
+                    padding: EdgeInsets.all(screenWidth * 0.06),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [
+                          Color(0xFF3A7BD5),
+                          Color(0xFF1E63F0),
+                        ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
-                      SizedBox(height: screenHeight * 0.02),
-
-                      const Text('Username',
-                          style: TextStyle(color: Colors.white70)),
-                      const SizedBox(height: 6),
-                      TextField(
-                        controller: _usernameController,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: _inputDecoration(
-                          'Enter your username',
-                          Icons.person,
-                        ),
-                      ),
-
-                      SizedBox(height: screenHeight * 0.015),
-
-                      const Text('Password',
-                          style: TextStyle(color: Colors.white70)),
-                      const SizedBox(height: 6),
-                      TextField(
-                        controller: _passwordController,
-                        obscureText: true,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: _inputDecoration(
-                          'Enter your password',
-                          Icons.lock,
-                        ),
-                      ),
-
-                      const SizedBox(height: 20),
-
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: () {},
-                          child: const Text(
-                            'Forgot Password?',
-                            style:
-                                TextStyle(color: Colors.white70, fontSize: 12),
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 10),
-
-                      SizedBox(
-                        width: double.infinity,
-                        height: 50,
-                        child: ElevatedButton(
-                          onPressed: auth.isLoading ? null : _login,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: Colors.blue,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(30),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Center(
+                          child: Text(
+                            'Welcome Back',
+                            style: GoogleFonts.montserrat(
+                              color: Colors.white,
+                              fontSize: screenWidth * 0.06,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                          child: auth.isLoading
-                              ? const CircularProgressIndicator()
-                              : const Text(
-                                  'Login',
-                                  style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.bold),
-                                ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+                        SizedBox(height: screenHeight * 0.02),
 
-              const SizedBox(height: 20),
-              const Text(
-                'Protected by biometric security',
-                style: TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-            ],
+                        const Text('Username',
+                            style: TextStyle(color: Colors.white70)),
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: _usernameController,
+                          style: const TextStyle(color: Colors.white),
+                          decoration: _inputDecoration(
+                            'Enter your username',
+                            Icons.person,
+                          ),
+                        ),
+
+                        SizedBox(height: screenHeight * 0.015),
+
+                        const Text('Password',
+                            style: TextStyle(color: Colors.white70)),
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: _passwordController,
+                          obscureText: true,
+                          style: const TextStyle(color: Colors.white),
+                          decoration: _inputDecoration(
+                            'Enter your password',
+                            Icons.lock,
+                          ),
+                        ),
+
+                        const SizedBox(height: 20),
+
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                           onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const ForgotPasswordPage(),
+                                ),
+                              );
+                            },
+                            child: const Text(
+                              'Forgot Password?',
+                              style:
+                                  TextStyle(color: Colors.white70, fontSize: 12),
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 10),
+
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: ElevatedButton(
+                            onPressed: auth.isLoading ? null : _login,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: Colors.blue,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(30),
+                              ),
+                            ),
+                            child: auth.isLoading
+                                ? const CircularProgressIndicator()
+                                : const Text(
+                                    'Login',
+                                    style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                const SizedBox(height: 20),
+                const Text(
+                  'Protected by biometric security',
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ],
+            ),
           ),
         ),
       ),

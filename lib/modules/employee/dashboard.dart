@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 
@@ -10,29 +10,33 @@ class EmployeeDashboardPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // ✅ Get the logged-in user's UID
     final String uid = FirebaseAuth.instance.currentUser?.uid ?? '';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          // Welcome Card
-          StreamBuilder<DocumentSnapshot>(
+          // ✅ Welcome Card (RTDB)
+          StreamBuilder<DatabaseEvent>(
             stream: uid.isNotEmpty
-                ? FirebaseFirestore.instance.collection('users').doc(uid).snapshots()
+                ? FirebaseDatabase.instance.ref("users/$uid").onValue
                 : const Stream.empty(),
             builder: (context, snapshot) {
               String fullName = 'User';
-              if (snapshot.hasData && snapshot.data!.exists) {
-                final data = snapshot.data!.data() as Map<String, dynamic>;
+
+              if (snapshot.hasData && snapshot.data!.snapshot.value != null) {
+                final data = Map<String, dynamic>.from(
+                    snapshot.data!.snapshot.value as Map);
+
                 final firstName = data['firstName'] ?? '';
                 final lastName = data['lastName'] ?? '';
                 fullName = '$firstName $lastName';
               }
+
               return _welcomeCard(fullName);
             },
           ),
+
           const SizedBox(height: 16),
 
           // Quick Stats
@@ -47,7 +51,7 @@ class EmployeeDashboardPage extends StatelessWidget {
     );
   }
 
-  // 1️⃣ Welcome Card
+  // 🔹 Welcome Card
   Widget _welcomeCard(String fullName) {
     return _cardContainer(
       child: Column(
@@ -71,7 +75,7 @@ class EmployeeDashboardPage extends StatelessWidget {
     );
   }
 
-  // 2️⃣ Quick Stats Card
+  // 🔹 Quick Stats
   Widget _quickStatsCard(String uid) {
     return _cardContainer(
       child: Column(
@@ -86,31 +90,45 @@ class EmployeeDashboardPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
+
           Row(
             children: [
-              // Today's Access Count
+              // ✅ TODAY'S ACCESS (FIXED)
               Flexible(
                 fit: FlexFit.tight,
-                child: StreamBuilder<QuerySnapshot>(
+                child: StreamBuilder<DatabaseEvent>(
                   stream: uid.isNotEmpty
-                      ? FirebaseFirestore.instance
-                          .collection('logs')
-                          .where('userId', isEqualTo: uid)
-                          .snapshots()
+                      ? FirebaseDatabase.instance
+                          .ref("doorLogs/08F3B4F4E9D4")
+                          .onValue
                       : const Stream.empty(),
                   builder: (context, snapshot) {
                     int count = 0;
-                    if (snapshot.hasData) {
-                      final today = DateTime.now();
-                      count = snapshot.data!.docs.where((doc) {
-                        final data = doc.data() as Map<String, dynamic>;
-                        final ts = data['timestamp'] as Timestamp?;
-                        if (ts == null) return false;
-                        final logDate = ts.toDate();
-                        return logDate.year == today.year &&
-                            logDate.month == today.month &&
-                            logDate.day == today.day;
-                      }).length;
+
+                    if (snapshot.hasData &&
+                        snapshot.data!.snapshot.value != null) {
+                      final raw =
+                          Map<String, dynamic>.from(snapshot.data!.snapshot.value as Map);
+
+                      raw.forEach((key, value) {
+                        if (value is Map) {
+                          final log = Map<String, dynamic>.from(value);
+
+                          if (log['userId'] != uid) return;
+
+                          final ts = log['timestamp'];
+                          if (ts == null) return;
+
+                          final date = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
+                          final today = DateTime.now();
+
+                          if (date.year == today.year &&
+                              date.month == today.month &&
+                              date.day == today.day) {
+                            count++;
+                          }
+                        }
+                      });
                     }
 
                     return _statItem(
@@ -121,23 +139,29 @@ class EmployeeDashboardPage extends StatelessWidget {
                   },
                 ),
               ),
+
               const SizedBox(width: 12),
 
-              // Current Door Status
+              // ✅ DOOR STATUS (FIXED)
               Flexible(
                 fit: FlexFit.tight,
-                child: StreamBuilder<DocumentSnapshot>(
-                  stream: FirebaseFirestore.instance.collection('system').doc('door').snapshots(),
+                child: StreamBuilder<DatabaseEvent>(
+                  stream: FirebaseDatabase.instance
+                      .ref("doorStatus/08F3B4F4E9D4")
+                      .onValue,
                   builder: (context, snapshot) {
                     String status = 'Unknown';
                     Color statusColor = Colors.white;
                     bool isOpen = false;
 
-                    if (snapshot.hasData && snapshot.data!.exists) {
-                      final data = snapshot.data!.data() as Map<String, dynamic>;
-                      isOpen = data['isOpen'] ?? false;
+                    if (snapshot.hasData &&
+                        snapshot.data!.snapshot.value != null) {
+                      final value = snapshot.data!.snapshot.value.toString();
+
+                      isOpen = value == "OPEN";
                       status = isOpen ? 'OPEN' : 'CLOSED';
-                      statusColor = isOpen ? Colors.greenAccent : Colors.redAccent;
+                      statusColor =
+                          isOpen ? Colors.greenAccent : Colors.redAccent;
                     }
 
                     return _statItem(
@@ -156,7 +180,7 @@ class EmployeeDashboardPage extends StatelessWidget {
     );
   }
 
-  // 3️⃣ Recent Activity Card
+  // 🔹 Recent Activity
   Widget _recentActivityCard(BuildContext context, String uid) {
     return _cardContainer(
       child: Column(
@@ -164,41 +188,63 @@ class EmployeeDashboardPage extends StatelessWidget {
         children: [
           const Text(
             'Recent Activity',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+            style: TextStyle(
+                fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
           ),
           const SizedBox(height: 12),
 
-          StreamBuilder<QuerySnapshot>(
+          StreamBuilder<DatabaseEvent>(
             stream: uid.isNotEmpty
-                ? FirebaseFirestore.instance
-                    .collection('logs')
-                    .where('userId', isEqualTo: uid)
-                    .orderBy('timestamp', descending: true)
-                    .limit(2)
-                    .snapshots()
+                ? FirebaseDatabase.instance
+                    .ref("doorLogs/08F3B4F4E9D4")
+                    .onValue
                 : const Stream.empty(),
             builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(child: CircularProgressIndicator());
-              }
-
-              if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+              if (!snapshot.hasData ||
+                  snapshot.data!.snapshot.value == null) {
                 return const Text(
                   'No recent activity.',
                   style: TextStyle(color: Colors.white70),
                 );
               }
 
-              final logs = snapshot.data!.docs;
+              final raw =
+                  Map<String, dynamic>.from(snapshot.data!.snapshot.value as Map);
+
+              List<Map<String, dynamic>> logs = [];
+
+              raw.forEach((key, value) {
+                if (value is Map) {
+                  final log = Map<String, dynamic>.from(value);
+
+                  if (log['userId'] != uid) return;
+
+                  logs.add(log);
+                }
+              });
+
+              // Sort latest first
+              logs.sort((a, b) =>
+                  (b['timestamp'] ?? 0).compareTo(a['timestamp'] ?? 0));
+
+              logs = logs.take(2).toList();
+
+              if (logs.isEmpty) {
+                return const Text(
+                  'No recent activity.',
+                  style: TextStyle(color: Colors.white70),
+                );
+              }
 
               return Column(
-                children: logs.map((log) {
-                  final data = log.data() as Map<String, dynamic>;
+                children: logs.map((data) {
                   final fullName = data['fullName'] ?? 'Unknown';
                   final action = data['action'] ?? 'unknown';
-                  final timestamp = data['timestamp'] as Timestamp?;
-                  final timeString = timestamp != null
-                      ? DateFormat('hh:mm a').format(timestamp.toDate())
+
+                  final ts = data['timestamp'];
+                  final timeString = ts != null
+                      ? DateFormat('hh:mm a').format(
+                          DateTime.fromMillisecondsSinceEpoch(ts * 1000))
                       : 'No timestamp';
 
                   return Container(
@@ -222,13 +268,15 @@ class EmployeeDashboardPage extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Action: ${action.toUpperCase()}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 13),
+                          'Action: ${action.toString().toUpperCase()}',
+                          style: const TextStyle(
+                              color: Colors.white70, fontSize: 13),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           'Time: $timeString',
-                          style: const TextStyle(color: Colors.white54, fontSize: 12),
+                          style: const TextStyle(
+                              color: Colors.white54, fontSize: 12),
                         ),
                       ],
                     ),
@@ -239,15 +287,18 @@ class EmployeeDashboardPage extends StatelessWidget {
           ),
 
           const SizedBox(height: 12),
+
           Align(
             alignment: Alignment.centerRight,
             child: GestureDetector(
               onTap: () {
-                tabController.index = 2; // Activity Log tab
+                tabController.index = 2;
               },
               child: const Text(
                 'View all activity →',
-                style: TextStyle(color: Colors.lightBlueAccent, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                    color: Colors.lightBlueAccent,
+                    fontWeight: FontWeight.w600),
               ),
             ),
           ),
@@ -256,7 +307,7 @@ class EmployeeDashboardPage extends StatelessWidget {
     );
   }
 
-  // 🔹 Reusable Card Container
+  // 🔹 Card Container
   Widget _cardContainer({required Widget child}) {
     return Container(
       width: double.infinity,
@@ -269,7 +320,7 @@ class EmployeeDashboardPage extends StatelessWidget {
     );
   }
 
-  // 🔹 Stat Item (used inside Quick Stats)
+  // 🔹 Stat Item
   Widget _statItem({
     required String title,
     required String value,
@@ -288,7 +339,10 @@ class EmployeeDashboardPage extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             value,
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: valueColor),
+            style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: valueColor),
           ),
           const SizedBox(height: 4),
           Text(

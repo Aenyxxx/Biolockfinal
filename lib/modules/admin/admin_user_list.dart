@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'dart:ui';
 import 'package:intl/intl.dart';
 
@@ -14,9 +14,10 @@ class _AdminUserListPageState extends State<AdminUserListPage> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
-  /// Edit User Dialog
-  void _showEditUserDialog(DocumentSnapshot userDoc) {
-    final data = userDoc.data() as Map<String, dynamic>;
+  final DatabaseReference _usersRef = FirebaseDatabase.instance.ref().child('users');
+
+  /// Edit User Dialog for RTDB
+  void _showEditUserDialogRTDB(String key, Map<String, dynamic> data) {
     final firstNameController = TextEditingController(text: data['firstName'] ?? '');
     final lastNameController = TextEditingController(text: data['lastName'] ?? '');
     final emailController = TextEditingController(text: data['email'] ?? '');
@@ -80,7 +81,7 @@ class _AdminUserListPageState extends State<AdminUserListPage> {
                           const SizedBox(width: 8),
                           ElevatedButton(
                             onPressed: () async {
-                              await FirebaseFirestore.instance.collection('users').doc(userDoc.id).update({
+                              await _usersRef.child(key).update({
                                 'firstName': firstNameController.text.trim(),
                                 'lastName': lastNameController.text.trim(),
                                 'email': emailController.text.trim(),
@@ -103,6 +104,9 @@ class _AdminUserListPageState extends State<AdminUserListPage> {
     );
   }
 
+  /// Delete User Dialog for RTDB
+  
+
   Widget _buildInputField({required TextEditingController controller, required String label}) {
     return TextField(
       controller: controller,
@@ -113,58 +117,6 @@ class _AdminUserListPageState extends State<AdminUserListPage> {
         filled: true,
         fillColor: Colors.white.withOpacity(0.15),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-      ),
-    );
-  }
-
-  /// Delete User Dialog
-  void _showDeleteUserDialog(DocumentSnapshot userDoc) {
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (context) => Stack(
-        children: [
-          BackdropFilter(filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5), child: Container(color: Colors.black.withOpacity(0.3))),
-          Center(
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                width: 360,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF165BF7),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.white24),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Remove User', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 8),
-                    const Text('Are you sure you want to delete this user?', style: TextStyle(color: Colors.white70, fontSize: 14)),
-                    const SizedBox(height: 20),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel', style: TextStyle(color: Colors.white70))),
-                        const SizedBox(width: 8),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
-                          onPressed: () async {
-                            await FirebaseFirestore.instance.collection('users').doc(userDoc.id).delete();
-                            Navigator.pop(context);
-                          },
-                          child: const Text('Delete'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -190,10 +142,11 @@ class _AdminUserListPageState extends State<AdminUserListPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Total Users
-            StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance.collection('users').snapshots(),
+            StreamBuilder<DatabaseEvent>(
+              stream: _usersRef.onValue,
               builder: (context, snapshot) {
-                final count = snapshot.data?.docs.length ?? 0;
+                if (!snapshot.hasData || snapshot.data!.snapshot.value == null) return const Center(child: Text('0', style: TextStyle(color: Colors.white)));
+                final Map<dynamic, dynamic> usersMap = snapshot.data!.snapshot.value as Map<dynamic, dynamic>;
                 return Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(14)),
@@ -201,7 +154,7 @@ class _AdminUserListPageState extends State<AdminUserListPage> {
                     children: [
                       const Text('Total Users', style: TextStyle(color: Colors.white70)),
                       const SizedBox(height: 6),
-                      Text(count.toString(), style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
+                      Text(usersMap.length.toString(), style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
                     ],
                   ),
                 );
@@ -237,32 +190,39 @@ class _AdminUserListPageState extends State<AdminUserListPage> {
 
             // User List
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance.collection('users').orderBy('createdAt', descending: true).snapshots(),
+              child: StreamBuilder<DatabaseEvent>(
+                stream: _usersRef.orderByChild('createdAt').onValue,
                 builder: (context, snapshot) {
-                  if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                  if (!snapshot.hasData || snapshot.data!.snapshot.value == null) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
 
-                  final filteredUsers = snapshot.data!.docs.where((doc) {
-                    final data = doc.data() as Map<String, dynamic>;
+                  final Map<dynamic, dynamic> usersMap = snapshot.data!.snapshot.value as Map<dynamic, dynamic>;
+                  final usersList = usersMap.entries.map((e) {
+                    final data = Map<String, dynamic>.from(e.value);
+                    data['key'] = e.key;
+                    return data;
+                  }).toList();
+
+                  // Search filter
+                  final filteredUsers = usersList.where((data) {
                     final firstName = (data['firstName'] ?? '').toString().toLowerCase();
                     final lastName = (data['lastName'] ?? '').toString().toLowerCase();
                     final email = (data['email'] ?? '').toString().toLowerCase();
-                    
                     return firstName.contains(_searchQuery) || lastName.contains(_searchQuery) || email.contains(_searchQuery);
                   }).toList();
 
                   return ListView.builder(
                     itemCount: filteredUsers.length,
                     itemBuilder: (context, index) {
-                      final data = filteredUsers[index].data() as Map<String, dynamic>;
+                      final data = filteredUsers[index];
                       final firstName = data['firstName'] ?? '';
                       final lastName = data['lastName'] ?? '';
                       final email = data['email'] ?? '';
                       String createdAtText = '—';
 
-                      if (data['createdAt'] != null && data['createdAt'] is Timestamp) {
-                        final Timestamp ts = data['createdAt'];
-                        final DateTime localDate = ts.toDate().toLocal();
+                      if (data['createdAt'] != null) {
+                        final DateTime localDate = DateTime.fromMillisecondsSinceEpoch(data['createdAt']).toLocal();
                         createdAtText = DateFormat('MMM dd, yyyy • hh:mm a').format(localDate);
                       }
                       final bool isActive = data['active'] ?? true;
@@ -285,10 +245,7 @@ class _AdminUserListPageState extends State<AdminUserListPage> {
                                   const SizedBox(height: 4),
                                   Text(email, style: const TextStyle(color: Colors.white70, fontSize: 13)),
                                   const SizedBox(height: 6),
-                                  Text(
-                                    'Created: $createdAtText',
-                                    style: const TextStyle(color: Colors.white60, fontSize: 12),
-                                  ),
+                                  Text('Created: $createdAtText', style: const TextStyle(color: Colors.white60, fontSize: 12)),
                                   Row(
                                     children: [
                                       Icon(Icons.circle, size: 10, color: isActive ? Colors.green : Colors.red),
@@ -299,8 +256,8 @@ class _AdminUserListPageState extends State<AdminUserListPage> {
                                 ],
                               ),
                             ),
-                            IconButton(icon: const Icon(Icons.edit, color: Colors.white), onPressed: () => _showEditUserDialog(filteredUsers[index])),
-                            IconButton(icon: const Icon(Icons.delete, color: Colors.redAccent), onPressed: () => _showDeleteUserDialog(filteredUsers[index])),
+                            IconButton(icon: const Icon(Icons.edit, color: Colors.white), onPressed: () => _showEditUserDialogRTDB(data['key'], data)),
+                            
                           ],
                         ),
                       );

@@ -40,6 +40,11 @@ dependencies:
   firebase_auth: ^4.17.0
   provider: ^6.1.2
   intl: ^0.18.1
+  firebase_database: ^10.5.7
+  flutter_blue_plus: ^1.31.17
+  permission_handler: ^11.0.1
+
+
 
 dev_dependencies:
   flutter_test:
